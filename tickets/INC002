@@ -1,1 +1,46 @@
 
+# INC-001 – Apache default page instead of the shop 
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Reported by | <user1 / user> |
+| Priority | P1 / P2 / P3 / P4 |
+| Affected service | <service / host> |
+| Lab environment | <test host> |
+| Time to resolve | <30> |
+
+## 1. Symptom (what the user saw)
+<Apache default page instead of the shop >
+
+## 2. Investigation (what I checked, in order)
+| # | Check | Command | Finding |
+|---|-------|---------|---------|
+| 1 | Recreate the problem | susdosystemctl start report| service do not start |
+| 2 | checks the disk usage|df -sh /srv/data | disk is full |
+| 3 | checks the disk usage|df -sh /srv/data | disk is full |
+
+## 3. Root cause
+lsof +L1 shows PID 3175 holding a deleted 90M debug-capture.log. ps -f shows an orphaned, idle "capture-agent" started during the maintenance window.
+
+## 4. Fix applied
+found the orphan process which was having holding a delted file in the disk 
+terminated the process and the space was released. 
+
+
+## 5. Verification
+checked the space in the disk using df command 
+started the report job 
+run journalctl command to check whether the report was generated
+
+## 6. Prevention / follow-up
+
+
+## 7. What I learned
+Question	Tool + options
+Why did the job fail?	journalctl -u <svc> -n 10 --no-pager
+How full is the disk?	df -h <path>
+What's using the space, hidden items included?	du -ah <path> | sort -h | tail (don't use *)
+Which deleted files are still held open?	lsof +L1 <path>
+Who is this process?	ps -fp <PID>
+End it politely	kill <PID> (add -9 only if it won't exit)

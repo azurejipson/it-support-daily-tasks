@@ -1,1 +1,31 @@
+INC-0004 – New developer gets 'Permission denied' running deploy script
+Lab summary
+Lab ID: INC-0004
+Date started: 11/12/2026
+Status: Complete (Ravi regression check to confirm)
+Type: Investigation and access request
+Objective
+Give new developer Priya the same deploy access as Ravi on app01 without granting root, and find why the script failed for her.
+Environment
+KodeKloud Ubuntu playground with app01 running as an Ubuntu 24.04 Docker container. Users ravi and priya, group deployers, deploy script /srv/app/deploy.sh writing into /srv/app/releases.
+Progress log
+11/12/2026 01:25 – Ticket opened. Suspect: Priya not in the same group as Ravi.
+11/12/2026 01:33 – id showed Ravi in groups ravi and deployers, Priya only in her private group priya.
+11/12/2026 01:36 – ls -l showed deploy.sh as -rwxr-x--- root:deployers, so Priya falls under 'others' with no access. Root cause A confirmed.
+11/12/2026 01:39 – Added Priya to deployers. Script now starts but fails writing to /srv/app/releases.
+11/12/2026 01:41 – ls -ld showed releases as drwxr-xr-x ravi:ravi. Root cause B confirmed.
+11/12/2026 01:44 – Folder moved to deployers group with group write. Deploy as Priya prints 'Deploy OK'.
+Findings
+Reproduced with su - priya -c "/srv/app/deploy.sh": 'Permission denied'. Ravi's run succeeded. id: Ravi groups = ravi, deployers; Priya groups = priya. deploy.sh: -rwxr-x--- root deployers. After the group fix, the script failed at line 4 writing /srv/app/releases/release-<timestamp>.txt. releases folder: drwxr-xr-x ravi ravi.
+Root cause
+Two faults. (A) Priya was not in the deployers group, the only group allowed to run deploy.sh, so she fell under 'others' with no permissions. (B) The shared releases folder was owned by Ravi personally (user and group ravi), so only he could write to it.
+Mitigation and resolution
+Added Priya to deployers with usermod -aG deployers priya (append, so her other groups are kept). Changed the releases folder's group to deployers and added group write (chgrp + chmod g+w). Rejected chmod 777 (any account on the server could write) and adding Priya to Ravi's private group (ties access to one person). Verified: deploy as Priya prints 'Deploy OK'. Root was not granted.
+Lessons learned
+Reproduce as the affected user, not as root. Compare a working and a failing user with id. Fixing one permission can expose the next one. Shared folders should belong to a team group, not a person. Use -aG, never -G alone.
+Interview story (STAR)
+Situation: A new developer couldn't run our deployment script on an app server and got 'Permission denied', while a colleague with the same role could.
+Task: Give her the same access without handing out root, keeping access least-privilege.
+Action: I reproduced it by running the script as her. Comparing both users with id showed she wasn't in the deployers group, the only group allowed to run the script. I added her with usermod -aG so her other groups weren't wiped. That exposed a second problem: the shared releases folder was owned by my colleague personally. Instead of opening it with 777, I moved it to the deployers group with group write.
+Result: She could deploy, my colleague still could, and the folder now belongs to the team, so the next joiner only needs adding to one group.
 

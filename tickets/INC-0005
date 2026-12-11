@@ -1,1 +1,40 @@
+INC-0005 – Nightly shopdb backups silently stopped
+Lab summary
+Lab ID: INC-0005
+Date started: 11/12/2026
+Status: Complete
+Type: Investigation
+Objective
+Find why nightly shopdb backups in /var/backups/db stopped after 7 Dec without any alert, and get them running again.
+Environment
+KodeKloud Ubuntu playground with app01 running as an Ubuntu 24.04 Docker container (no systemd, so services are managed with the service command). Backup script /usr/local/bin/backup.sh, scheduled in /etc/cron.d/db-backup (set to every minute for the lab), output logged to /var/log/db-backup.log. Dump tool dbdump in /opt/backup-tools/bin.
+Progress log
+11/12/2026 02:16 – Ticket opened. Suspects: backup disk full, scheduler not running, cron entry misconfigured.
+11/12/2026 02:22 – df -h /var/backups/db: 12% used, 25G free. Disk ruled out.
+11/12/2026 02:23 – ls -l /var/backups/db: newest backup 7 Dec 02:00, matching the ticket.
+11/12/2026 02:24 – ps -ef | grep cron showed only the grep line. Cron service not running. Root cause A.
+11/12/2026 02:27 – Started cron with service cron start. Still no new backup after a minute.
+11/12/2026 02:32 – Cron entry sends output to /var/log/db-backup.log. Log shows 'backup.sh: line 4: dbdump: command not found' then 'BACKUP FAILED' every minute.
+11/12/2026 02:44 – which dbdump: /opt/backup-tools/bin/dbdump, a folder on root's interactive PATH (.bashrc) but not on cron's minimal PATH. Root cause B.
+11/12/2026 02:47 – Changed line 4 of backup.sh to the full path. New backup file created; resolved.
+Findings
+Disk space fine (12% used). Last backup 7 Dec. No cron process running. After starting cron, every run logged 'dbdump: command not found' and 'BACKUP FAILED'. dbdump lives in /opt/backup-tools/bin, which root's .bashrc adds to PATH for interactive sessions only; cron does not load .bashrc and uses a minimal PATH.
+Root cause
+Two separate faults. (A) The cron service was not running, so the backup job was never triggered. (B) Once cron was running, backup.sh called dbdump by bare name; dbdump's folder is on the PATH of a logged-in session but not on cron's minimal PATH, so the job failed with 'command not found'. This is why the script worked when the DBA ran it by hand.
+Mitigation and resolution
+Started the cron service (service cron start). Edited /usr/local/bin/backup.sh to call /opt/backup-tools/bin/dbdump by full path, so it works whoever or whatever runs it (preferred over adding PATH to one cron file). Verified: a new shopdb backup file appeared in /var/backups/db and the log shows 'backup OK'. Follow-up: return the schedule from every minute to nightly (0 2 * * *).
+Lessons learned
+Check cheap suspects first (disk, last file date, is the service running). With ps | grep, the grep line itself is not the process. A background job's errors are wherever its entry redirects them. 'Works by hand, fails in cron' usually means an environment difference such as PATH. Keep the two faults separate: the scheduler being down is not the same as the job failing.
+Interview story (STAR)
+Situation: An audit found our nightly database backups had silently stopped four days earlier. No alerts had fired, and the DBA said the script worked when he ran it himself.
+Task: Get backups running again and find out why they failed without anyone noticing.
+Action: I ruled out disk space, then found the cron service wasn't running, so nothing triggered the job. After starting it, the job ran but its log showed 'dbdump: command not found'. The tool lived in a vendor folder on the DBA's PATH but not on cron's minimal PATH, so I changed the script to call it by full path.
+Result: A fresh backup appeared within a minute and the log showed 'backup OK'. I recommended alerting on backup failures and on the age of the newest backup, so a gap is caught within a day rather than at audit.
+Interview follow-ups
+Q: How would you make sure backups never fail silently again? A: Monitor from outside the job: alert if the newest backup is older than about 26 hours or smaller than expected (a dead man's switch, which still fires if cron itself is down), alert on the job's own failure messages, and run regular test restores.
+Q: Cron had stopped. How would you find out why and prevent it after a reboot? A: Check when the server last rebooted, system logs around 7 Dec, and any patching or change. Confirm cron is enabled at boot (systemctl is-enabled cron) and enable it. The backup-age alert would also catch it.
+Q: The backup file exists. Does that mean you can restore from it? A: Not until a test restore proves it. Schedule periodic restores to a test system.
+References
+[To be added]
+
 
